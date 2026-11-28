@@ -505,6 +505,7 @@ export default class CribbageManager {
 
         const dealer = this.players[this.dealerIndex];
         if (this.starterCard.rankCode === 'J') {
+            this.addPlayingScoreLog(`+2 ${dealer.username} (his heels)`);
             const gameOver = this.awardPoints(this.dealerIndex, 2);
             if (gameOver?.over) {
                 this.state = 'GAME_OVER';
@@ -521,7 +522,6 @@ export default class CribbageManager {
         this.runningTotal = 0;
         this.passedPlayers.clear();
         this.lastCardPlayerIndex = null;
-        this.playingScoreLog = [];
         this.currentPlayerIndex = this.nextPlayerIndex(this.dealerIndex);
     }
 

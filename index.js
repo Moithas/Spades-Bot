@@ -1557,10 +1557,10 @@ const createCribbageStatusEmbed = (game) => {
         ].filter(Boolean).join('\n'));
     if (game.state === 'PEGGING') {
         embed.addFields({ name: 'Player Card Count', value: cardCountLines || 'n/a', inline: false });
-        const playingScoreLines = Array.isArray(game.playingScoreLog) ? game.playingScoreLog.slice(-8) : [];
-        if (playingScoreLines.length > 0) {
-            embed.addFields({ name: 'Playing Scoring', value: playingScoreLines.join('\n'), inline: false });
-        }
+    }
+    const playingScoreLines = Array.isArray(game.playingScoreLog) ? game.playingScoreLog.slice(-12) : [];
+    if (playingScoreLines.length > 0) {
+        embed.addFields({ name: 'Playing Scoring This Hand', value: playingScoreLines.join('\n'), inline: false });
     }
 
     embed.setImage('attachment://cribbage-pegboard.png');
