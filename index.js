@@ -1286,6 +1286,7 @@ const createCribbageHandComponents = (game, player, channelId, selectedCodes = [
 
     if (game.state === 'DISCARD') {
         if (game.discardedPlayers.has(player.id)) return rows;
+        const expected = game.config.discardCount;
         const cardButtons = sortedHand.map(card => {
             const cardCode = `${card.rankCode}${card.suitCode}`;
             const selected = selectedSet.has(cardCode);
@@ -1297,6 +1298,15 @@ const createCribbageHandComponents = (game, player, channelId, selectedCodes = [
         for (let i = 0; i < cardButtons.length; i += maxPerRow) {
             rows.push(new ActionRowBuilder().addComponents(cardButtons.slice(i, i + maxPerRow)));
         }
+        rows.push(
+            new ActionRowBuilder().addComponents(
+                new ButtonBuilder()
+                    .setCustomId(`crib_discard_confirm:${channelId}`)
+                    .setLabel('✅ Confirm Discard')
+                    .setStyle(ButtonStyle.Success)
+                    .setDisabled(selectedCodes.length !== expected)
+            )
+        );
         return rows;
     }
 
@@ -1351,6 +1361,7 @@ const buildCribbageHandPayload = (game, player, channelId, selectedCodes = []) =
             content += `\nDiscard ${expected} card(s) to the crib.`;
             content += `\nSelected: ${selectedText}`;
             if (remaining > 0) content += `\nChoose ${remaining} more card(s).`;
+            else content += '\nPress **Confirm Discard** to lock in your selection.';
         }
     } else if (game.state === 'PEGGING') {
         const legal = game.getLegalPegCards(player.id).map(formatCribbageCard);
@@ -1546,6 +1557,10 @@ const createCribbageStatusEmbed = (game) => {
         ].filter(Boolean).join('\n'));
     if (game.state === 'PEGGING') {
         embed.addFields({ name: 'Player Card Count', value: cardCountLines || 'n/a', inline: false });
+        const playingScoreLines = Array.isArray(game.playingScoreLog) ? game.playingScoreLog.slice(-8) : [];
+        if (playingScoreLines.length > 0) {
+            embed.addFields({ name: 'Playing Scoring', value: playingScoreLines.join('\n'), inline: false });
+        }
     }
 
     embed.setImage('attachment://cribbage-pegboard.png');
@@ -1601,6 +1616,13 @@ const buildCribbageDealingPayload = (game) => {
         files: [attachment],
         components: createCribbageActionComponents(game.channelId)
     };
+};
+
+const getCribbageTurnLeadLine = (game) => {
+    const current = game?.players?.[game.currentPlayerIndex];
+    if (!current) return 'Round begins.';
+    const who = current.isAI ? `**${current.username}**` : `<@${current.id}>`;
+    return `🟢 ${who} to play first.`;
 };
 
 const startCribbageIfLobbyFull = async (game, channel) => {
@@ -1850,10 +1872,15 @@ const handleCribbageCommand = async (interaction) => {
             }
             game.startPegging();
             const heelsLine = cut.heelsAwarded ? `\n🂫 His heels: **${cut.heelsAwarded}** scores 2.` : '';
-            await upsertCribbageTableMessage(interaction.channel, channelId, buildCribbageStatusPayload(game, [
-                `🔪 Starter cut: **${formatCribbageCard(cut.starterCard)}**${heelsLine}`,
-                'Round begins.',
-            ]));
+            await upsertCribbageTableMessage(
+                interaction.channel,
+                channelId,
+                buildCribbageStatusPayload(game, [
+                    `🔪 Starter cut: **${formatCribbageCard(cut.starterCard)}**${heelsLine}`,
+                    getCribbageTurnLeadLine(game),
+                ]),
+                { forceRepost: true }
+            );
             await game.processAITurnsIfNeeded();
         }
         await refreshCribbageHandEphemeral(interaction, game, user.id, '🔄 Your hand has been refreshed.');
@@ -2079,9 +2106,31 @@ client.on('interactionCreate', async interaction => {
             const expected = cribGame.config.discardCount;
             if (selected.length > expected) selected.splice(0, selected.length - expected);
             cribbageDiscardSelections.set(selectionKey, selected);
+            return interaction.update(buildCribbageHandPayload(cribGame, player, gameChannelId, selected));
+        }
 
-            if (selected.length < expected) {
-                return interaction.update(buildCribbageHandPayload(cribGame, player, gameChannelId, selected));
+        if (interaction.isButton() && interaction.customId.startsWith('crib_discard_confirm:')) {
+            const [, gameChannelId] = interaction.customId.split(':');
+            const cribGame = activeCribbageGames.get(gameChannelId);
+            if (!cribGame) {
+                return interaction.reply({ content: '❌ No active Cribbage game found.', ephemeral: true });
+            }
+            const player = cribGame.getPlayerById(interaction.user.id);
+            if (!player) {
+                return interaction.reply({ content: '❌ You are not a player in this Cribbage game.', ephemeral: true });
+            }
+            if (cribGame.state !== 'DISCARD') {
+                return interaction.reply({ content: '❌ Discard phase is over.', ephemeral: true });
+            }
+            if (cribGame.discardedPlayers.has(player.id)) {
+                return interaction.reply({ content: '❌ You already discarded this hand.', ephemeral: true });
+            }
+
+            const selectionKey = `${gameChannelId}:${interaction.user.id}`;
+            const selected = cribbageDiscardSelections.get(selectionKey) || [];
+            const expected = cribGame.config.discardCount;
+            if (selected.length !== expected) {
+                return interaction.reply({ content: `❌ Select exactly ${expected} cards, then confirm.`, ephemeral: true });
             }
 
             const discardResult = cribGame.collectDiscard(interaction.user.id, selected.join(' '));
@@ -2119,10 +2168,15 @@ client.on('interactionCreate', async interaction => {
                 }
                 cribGame.startPegging();
                 const heelsLine = cut.heelsAwarded ? `\n🂫 His heels: **${cut.heelsAwarded}** scores 2.` : '';
-                await upsertCribbageTableMessage(interaction.channel, gameChannelId, buildCribbageStatusPayload(cribGame, [
-                    `🔪 Starter cut: **${formatCribbageCard(cut.starterCard)}**${heelsLine}`,
-                    'Round begins.',
-                ]));
+                await upsertCribbageTableMessage(
+                    interaction.channel,
+                    gameChannelId,
+                    buildCribbageStatusPayload(cribGame, [
+                        `🔪 Starter cut: **${formatCribbageCard(cut.starterCard)}**${heelsLine}`,
+                        getCribbageTurnLeadLine(cribGame),
+                    ]),
+                    { forceRepost: true }
+                );
                 await cribGame.processAITurnsIfNeeded();
             }
 

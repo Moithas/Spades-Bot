@@ -126,6 +126,7 @@ export default class CribbageManager {
         this.runningTotal = 0;
         this.passedPlayers = new Set();
         this.lastCardPlayerIndex = null;
+        this.playingScoreLog = [];
     }
 
     toSnapshot() {
@@ -159,6 +160,7 @@ export default class CribbageManager {
             runningTotal: this.runningTotal,
             passedPlayers: Array.from(this.passedPlayers),
             lastCardPlayerIndex: this.lastCardPlayerIndex,
+            playingScoreLog: Array.isArray(this.playingScoreLog) ? this.playingScoreLog.slice(-12) : [],
         };
     }
 
@@ -204,8 +206,17 @@ export default class CribbageManager {
         gm.runningTotal = snap.runningTotal || 0;
         gm.passedPlayers = new Set(snap.passedPlayers || []);
         gm.lastCardPlayerIndex = snap.lastCardPlayerIndex ?? null;
+        gm.playingScoreLog = Array.isArray(snap.playingScoreLog) ? snap.playingScoreLog.slice(-12) : [];
         gm.assignTeams();
         return gm;
+    }
+
+    addPlayingScoreLog(entry) {
+        if (!entry || typeof entry !== 'string') return;
+        this.playingScoreLog.push(entry);
+        if (this.playingScoreLog.length > 12) {
+            this.playingScoreLog = this.playingScoreLog.slice(-12);
+        }
     }
 
     _scoreToTrackPosition(score, width = 30) {
@@ -414,6 +425,7 @@ export default class CribbageManager {
         this.starterCard = null;
         this.showHands = new Map();
         this.discardedPlayers.clear();
+        this.playingScoreLog = [];
         this.pegSequence = [];
         this.runningTotal = 0;
         this.passedPlayers.clear();
@@ -509,6 +521,7 @@ export default class CribbageManager {
         this.runningTotal = 0;
         this.passedPlayers.clear();
         this.lastCardPlayerIndex = null;
+        this.playingScoreLog = [];
         this.currentPlayerIndex = this.nextPlayerIndex(this.dealerIndex);
     }
 
@@ -559,6 +572,7 @@ export default class CribbageManager {
         const events = [];
         if (pegResult.points > 0) {
             events.push(`${this.players[playerIndex].username} scores ${pegResult.points} (${pegResult.reasons.join(', ')})`);
+            this.addPlayingScoreLog(`+${pegResult.points} ${this.players[playerIndex].username} (${pegResult.reasons.join(', ')})`);
         }
         if (gameOver?.over) {
             this.state = 'GAME_OVER';
@@ -667,6 +681,7 @@ export default class CribbageManager {
         if (this.lastCardPlayerIndex !== null && this.runningTotal !== 31) {
             const gameOver = this.awardPoints(this.lastCardPlayerIndex, 1);
             events.push(`${this.players[this.lastCardPlayerIndex].username} scores 1 for last card.`);
+            this.addPlayingScoreLog(`+1 ${this.players[this.lastCardPlayerIndex].username} (last card)`);
             if (gameOver?.over) return gameOver;
         }
         events.push('No legal plays remain. Count resets to 0.');
@@ -694,6 +709,7 @@ export default class CribbageManager {
         if (!this.isPeggingFinished()) return null;
         if (this.runningTotal > 0 && this.lastCardPlayerIndex !== null && this.runningTotal !== 31) {
             const gameOver = this.awardPoints(this.lastCardPlayerIndex, 1);
+            this.addPlayingScoreLog(`+1 ${this.players[this.lastCardPlayerIndex].username} (last card)`);
             this.runningTotal = 0;
             return { event: `${this.players[this.lastCardPlayerIndex].username} scores 1 for last card.`, gameOver };
         }
