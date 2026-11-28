@@ -1204,7 +1204,8 @@ const createCribbageScoringBreakdownPayload = async (game, handSummaries = [], c
     const deckTheme = getCribbageDeckTheme(game);
     const rows = [];
     const summarySegments = [];
-    const starterCard = cribSummary?.starterRaw || null;
+    const starterCard = cribSummary?.starterRaw || game?.starterCard || null;
+    const hasCribScored = Array.isArray(cribSummary?.rawCards) && cribSummary.rawCards.length > 0;
     if (starterCard) {
         rows.push({
             label: `Cut Card — ${cribSummary?.starter || formatCribbageCard(starterCard)}`,
@@ -1222,12 +1223,20 @@ const createCribbageScoringBreakdownPayload = async (game, handSummaries = [], c
         summarySegments.push(`${hand.playerName}: ${hand.total}`);
     }
 
-    const cribCards = sortCribbageHandForDisplay(cribSummary.rawCards || []);
-    rows.push({
-        label: `Crib (${cribSummary.dealerName || 'Dealer'}) — ${cribSummary.total || 0} pts (${formatCribbageBreakdown(cribSummary.breakdown)})`,
-        buffer: renderTrickCards(cribCards, deckTheme),
-    });
-    summarySegments.push(`Crib: ${cribSummary.total || 0}`);
+    const cribCards = sortCribbageHandForDisplay(cribSummary?.rawCards || game?.crib || []);
+    if (hasCribScored) {
+        rows.push({
+            label: `Crib (${cribSummary.dealerName || 'Dealer'}) — ${cribSummary.total || 0} pts (${formatCribbageBreakdown(cribSummary.breakdown)})`,
+            buffer: renderTrickCards(cribCards, deckTheme),
+        });
+        summarySegments.push(`Crib: ${cribSummary.total || 0}`);
+    } else if (cribCards.length > 0) {
+        rows.push({
+            label: `Crib (${cribSummary?.dealerName || game?.players?.[game?.dealerIndex]?.username || 'Dealer'}) — not counted (game ended before crib scoring)`,
+            buffer: renderTrickCards(cribCards, deckTheme),
+        });
+        summarySegments.push('Crib: not counted');
+    }
 
     const loadedRows = [];
     for (const row of rows) {
@@ -1261,11 +1270,12 @@ const createCribbageScoringBreakdownPayload = async (game, handSummaries = [], c
 
     const attachment = new AttachmentBuilder(canvas.toBuffer('image/png'), { name: 'cribbage-scoring-breakdown.png' });
     const starterLine = cribSummary?.starter ? `\nStarter: **${cribSummary.starter}**` : '';
+    const cribNote = !hasCribScored && cribCards.length > 0 ? '\nCrib was not counted because the game ended first.' : '';
     const summaryLine = summarySegments.length > 0 ? `\nTotals: **${summarySegments.join(' • ')}**` : '';
     const embed = new EmbedBuilder()
         .setColor('#8E44AD')
         .setTitle('🧮 Scoring Breakdown')
-        .setDescription(`Hand ${game.handNumber}${starterLine}${summaryLine}`)
+        .setDescription(`Hand ${game.handNumber}${starterLine}${summaryLine}${cribNote}`)
         .setImage('attachment://cribbage-scoring-breakdown.png');
 
     return { embeds: [embed], files: [attachment] };

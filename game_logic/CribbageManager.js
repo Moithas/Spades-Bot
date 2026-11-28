@@ -858,13 +858,11 @@ export default class CribbageManager {
             ].join('\n');
             await this.publicAnnounce(message);
 
-            if (cribSummary) {
-                await this.publicAnnounce({
-                    type: 'scoring_breakdown',
-                    handSummaries,
-                    cribSummary,
-                });
-            }
+            await this.publicAnnounce({
+                type: 'scoring_breakdown',
+                handSummaries,
+                cribSummary,
+            });
         }
 
         if (gameOver.over) {
